@@ -889,10 +889,13 @@ class TestБюджет2027(TileCase):
         self.assertEqual(self.monitors._budget_base(2028)["status"], "закон, плановый период")
         self.assertIsNone(self.monitors._budget_base(2031))
 
-    def test_rub_barrel_база_года_месяца_и_текущего_года(self):
-        """В январе цена ещё декабрьская — её база 2026 года; интрадей-оценка про
-        сегодня — её база уже 2027 года. Руками: 60·80 = 4 800; (4800/5440 − 1)·100 =
-        −11,8; прокси 65·85·0,88 = 4 862; (4862/4370 − 1)·100 = +11,3."""
+    def test_rub_barrel_декабрьская_цена_против_базы_нового_года(self):
+        """НДПИ за месяц платится в следующем, и Минфин сравнивает поступления с базой
+        ТОГО года, в который они пришли: налог с декабрьской цены — январский доход
+        2027 года, база 50 × 87,4 = 4 370 ₽. Руками: 60·80 = 4 800;
+        (4800/4370 − 1)·100 = +9,8 — против базы 2026 года вышло бы −11,8, то есть
+        противоположный знак операций Минфина. Прокси 65·85·0,88 = 4 862;
+        (4862/4370 − 1)·100 = +11,3."""
         self.put("urals_tax", {"2026-11-30": 58.0, "2026-12-31": 60.0})
         self.put("usd_cbr", {"2026-12-10": 79.0, "2026-12-20": 81.0,
                              "2027-01-08": 84.0, "2027-01-09": 85.0})
@@ -900,13 +903,44 @@ class TestБюджет2027(TileCase):
         now = datetime(2027, 1, 10, 12, 0, 0, tzinfo=UTC)
         t = self.tile("rub_barrel", now=now)
         p = t["payload"]
-        self.assertEqual(p["budget_year"], 2026)
-        self.assertEqual(p["budget_barrel_rub"], 5440.0)
-        self.assertEqual(p["gap_pct"], -11.8)
+        self.assertEqual(p["budget_year"], 2027)
+        self.assertEqual(p["budget_barrel_rub"], 4370.0)
+        self.assertEqual(p["budget_status"], "закон")
+        self.assertEqual(p["gap_pct"], 9.8)
         self.assertEqual(p["proxy_budget_barrel_rub"], 4370.0)
         self.assertEqual(p["proxy_gap_pct"], 11.3)
-        self.assertIn("базы бюджетного правила", t["headline"])
-        self.assertIn("Следующая база: 50 $ × 87,4 ₽", t["note"])
+        self.assertIn("на 10% выше", t["headline"])
+        self.assertIn(f"базы бюджетного правила 4{NBSP}370 ₽", t["headline"])
+        self.assertIn("Следующая база: 50 $ × 92,0 ₽", t["note"])
+        self.assertIn("закон, плановый период", t["note"])
+
+    def test_rub_barrel_в_декабре_интрадей_против_базы_нового_года(self):
+        """Ноябрьская цена — декабрьские поступления 2026 года, база 5 440; интрадей-
+        оценка в декабре — про декабрьскую добычу, налог с неё придёт в январе: база
+        4 370. Руками: 58·80 = 4 640; (4640/5440 − 1)·100 = −14,7; прокси
+        65·85·0,88 = 4 862; (4862/4370 − 1)·100 = +11,3."""
+        self.put("urals_tax", {"2026-10-31": 60.0, "2026-11-30": 58.0})
+        self.put("usd_cbr", {"2026-11-10": 79.0, "2026-11-20": 81.0,
+                             "2026-12-08": 84.0, "2026-12-09": 85.0})
+        self.put("brent_moex", {"2026-12-09": 65.0})
+        t = self.tile("rub_barrel", now=datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC))
+        p = t["payload"]
+        self.assertEqual(p["budget_year"], 2026)
+        self.assertEqual(p["budget_barrel_rub"], 5440.0)
+        self.assertEqual(p["gap_pct"], -14.7)
+        self.assertEqual(p["proxy_budget_barrel_rub"], 4370.0)
+        self.assertEqual(p["proxy_gap_pct"], 11.3)
+        self.assertIn("Следующая база: 50 $ × 87,4 ₽ = 4", t["note"])
+        self.assertIn("цена декабря", t["note"])
+
+    def test_rub_barrel_год_поступления_налога(self):
+        r = self.monitors._revenue_year
+        self.assertEqual(r("2026-11-30"), 2026)
+        self.assertEqual(r("2026-12-31"), 2027)
+        self.assertEqual(r("2027-01-31"), 2027)
+        self.assertEqual(r("2026-12"), 2027)
+        self.assertIsNone(r(None))
+        self.assertIsNone(r("2026"))
 
     def test_rub_barrel_без_параметров_года_не_выдумывает_разрыв(self):
         self.put("urals_tax", {"2031-05-31": 60.0})
@@ -965,7 +999,11 @@ class TestБюджет2027(TileCase):
         self.assertEqual(p["retail_equity_flow_bln"], 21.7)
         self.assertIn("отток из фонда", t["headline"])
         self.assertIn("похоже на ротацию", t["headline"])
+        # Налог 15 % внутри ПИФ (закон от 30.11.2026) — только закрытые и интервальные
+        # фонды для квалифицированных: заметка не должна пугать оттоком LQDT во вклады.
         self.assertIn("внутри ПИФ", t["note"])
+        self.assertIn("квалифицированных", t["note"])
+        self.assertNotIn("во вклады", t["note"])
 
     def test_lqdt_отток_без_покупок_акций_не_ротация(self):
         self._lqdt_rotation()
