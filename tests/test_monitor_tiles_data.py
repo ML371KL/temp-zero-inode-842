@@ -879,13 +879,14 @@ class TestБюджет2027(TileCase):
         return math.log(self.IMOEX_ENDS[b] / self.IMOEX_ENDS[a]) * 100.0
 
     def test_база_правила_2026_и_2027(self):
-        """5 440 = 59 × 92,2 (закон 2026); 4 370 = 50 × 87,4 (проект 2027) — руками."""
+        """5 440 = 59 × 92,2 (закон 2026); 4 370 = 50 × 87,4 (закон 2027 от 30.11.2026) — руками."""
         b26 = self.monitors._budget_base(2026)
         b27 = self.monitors._budget_base(2027)
         self.assertEqual(b26["barrel_rub"], 5440.0)
         self.assertEqual(b27["barrel_rub"], 4370.0)
         self.assertEqual(b27["cutoff_usd"], 50.0, "база 2027 — по отсечке, а не по прогнозу 53 $")
-        self.assertEqual(b27["status"], "проект")
+        self.assertEqual(b27["status"], "закон")
+        self.assertEqual(self.monitors._budget_base(2028)["status"], "закон, плановый период")
         self.assertIsNone(self.monitors._budget_base(2031))
 
     def test_rub_barrel_база_года_месяца_и_текущего_года(self):
